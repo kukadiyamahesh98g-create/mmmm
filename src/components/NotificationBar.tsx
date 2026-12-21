@@ -63,7 +63,9 @@ export const NotificationBar: React.FC<NotificationBarProps> = ({ onOpenDrawer }
   // Format creation time relative
   const getTimeAgo = (dateStr: string) => {
     try {
+      if (!dateStr) return 'Recent';
       const diffMs = Date.now() - new Date(dateStr).getTime();
+      if (Number.isNaN(diffMs)) return 'Recent';
       const mins = Math.floor(diffMs / 60000);
       if (mins < 1) return 'Just now';
       if (mins < 60) return `${mins}m ago`;

@@ -25,15 +25,15 @@ export const AdminPanel: React.FC = () => {
   const [allTickets, setAllTickets] = useState<Ticket[]>([]);
   const [newTitle, setNewTitle] = useState('');
   const [newDrawType, setNewDrawType] = useState<'daily' | 'weekly' | 'monthly'>('daily');
-  const [newTotalTickets, setNewTotalTickets] = useState(100);
+  const [newTotalTickets, setNewTotalTickets] = useState<string>('');
   const [newTicketPriceCoins, setNewTicketPriceCoins] = useState(20);
   const [newPrizeAmount, setNewPrizeAmount] = useState('₹500 Cash Prize');
 
-  // Random Winner Selection Modal State
-  const [randomWinnerModalDraw, setRandomWinnerModalDraw] = useState<LuckyDraw | null>(null);
-  const [isShuffling, setIsShuffling] = useState(false);
-  const [selectedRandomTicket, setSelectedRandomTicket] = useState<Ticket | null>(null);
-  const [displayTicketNumber, setDisplayTicketNumber] = useState<number | null>(null);
+  // Manual Winner Selection Modal State
+  const [winnerModalDraw, setWinnerModalDraw] = useState<LuckyDraw | null>(null);
+  const [manualTicketNumber, setManualTicketNumber] = useState<string>('');
+  const [manualWinnerError, setManualWinnerError] = useState<string | null>(null);
+  const [isPublishingWinner, setIsPublishingWinner] = useState(false);
 
   // Users State
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -105,11 +105,18 @@ export const AdminPanel: React.FC = () => {
   // Create new Lucky Draw
   const handleCreateDraw = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedTotalTickets =
+      newTotalTickets.trim() === '' ? 0 : Number.parseInt(newTotalTickets, 10);
+    if (Number.isNaN(parsedTotalTickets) || parsedTotalTickets < 0) {
+      setMsg({ type: 'error', text: 'Please enter a valid number of tickets (0 or more).' });
+      return;
+    }
+
     try {
       await addDoc(collection(db, 'luckyDraws'), {
         title: newTitle || `${newDrawType.toUpperCase()} Lucky Draw`,
         drawType: newDrawType,
-        totalTickets: newTotalTickets || 100,
+        totalTickets: parsedTotalTickets,
         soldTickets: 0,
         ticketPriceCoins: 20, // Fixed 20 coins per ticket
         prizeAmount: newPrizeAmount || '₹500 Cash Prize',
@@ -120,12 +127,13 @@ export const AdminPanel: React.FC = () => {
       // Send app notification
       await addDoc(collection(db, 'notifications'), {
         title: '🎉 New Lucky Draw Started!',
-        body: `${newTitle || `${newDrawType.toUpperCase()} Lucky Draw`} is now LIVE! Total Tickets: ${newTotalTickets}. Buy tickets for 20 Coins.`,
+        body: `${newTitle || `${newDrawType.toUpperCase()} Lucky Draw`} is now LIVE! Total Tickets: ${parsedTotalTickets}. Buy tickets for 20 Coins.`,
         type: 'draw',
         createdAt: new Date().toISOString()
       });
 
       setNewTitle('');
+      setNewTotalTickets('');
       setMsg({ type: 'success', text: 'Lucky Draw created successfully!' });
       setTimeout(() => setMsg(null), 3000);
     } catch (err: any) {
@@ -134,8 +142,8 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  // Open Random Winner Selection Modal for a Draw
-  const handleOpenRandomWinnerPicker = (draw: LuckyDraw) => {
+  // Open Manual Winner Selection Modal for a Draw
+  const handleOpenWinnerModal = (draw: LuckyDraw) => {
     const drawTickets = allTickets.filter((t) => t.drawId === draw.id);
     if (drawTickets.length === 0) {
       setMsg({ type: 'error', text: 'Cannot select winner: 0 tickets sold for this draw!' });
@@ -143,48 +151,48 @@ export const AdminPanel: React.FC = () => {
       return;
     }
 
-    setRandomWinnerModalDraw(draw);
-    setSelectedRandomTicket(null);
-    setDisplayTicketNumber(null);
-    setIsShuffling(false);
+    setWinnerModalDraw(draw);
+    setManualTicketNumber('');
+    setManualWinnerError(null);
+    setIsPublishingWinner(false);
   };
 
-  // Roll / Spin Random Winner completely at random
-  const handleRollRandomWinner = () => {
-    if (!randomWinnerModalDraw) return;
-    const drawTickets = allTickets.filter((t) => t.drawId === randomWinnerModalDraw.id);
-    if (drawTickets.length === 0) return;
+  // Look up the manually entered ticket inside the active draw
+  const winnerModalTickets = winnerModalDraw
+    ? allTickets.filter((t) => t.drawId === winnerModalDraw.id)
+    : [];
 
-    setIsShuffling(true);
-    setSelectedRandomTicket(null);
+  const parsedManualTicketNumber =
+    manualTicketNumber.trim() !== '' && /^\d+$/.test(manualTicketNumber.trim())
+      ? Number.parseInt(manualTicketNumber.trim(), 10)
+      : null;
 
-    // Pick a completely random winner upfront
-    const randomIndex = Math.floor(Math.random() * drawTickets.length);
-    const pickedWinner = drawTickets[randomIndex];
+  const matchedManualTicket =
+    parsedManualTicketNumber !== null
+      ? winnerModalTickets.find((t) => t.ticketNumber === parsedManualTicketNumber) || null
+      : null;
 
-    // Visual ticker animation cycling through sold ticket numbers
-    let counter = 0;
-    const interval = setInterval(() => {
-      counter++;
-      const tempIndex = Math.floor(Math.random() * drawTickets.length);
-      setDisplayTicketNumber(drawTickets[tempIndex].ticketNumber);
+  // Confirm & Publish Manually Selected Winner to Firestore
+  const handleConfirmManualWinner = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!winnerModalDraw || isPublishingWinner) return;
 
-      if (counter >= 28) {
-        clearInterval(interval);
-        setDisplayTicketNumber(pickedWinner.ticketNumber);
-        setSelectedRandomTicket(pickedWinner);
-        setIsShuffling(false);
-      }
-    }, 60);
-  };
+    if (parsedManualTicketNumber === null) {
+      setManualWinnerError('Please enter a valid winning ticket number.');
+      return;
+    }
 
-  // Confirm & Publish Random Winner to Firestore
-  const handleConfirmRandomWinner = async () => {
-    if (!randomWinnerModalDraw || !selectedRandomTicket) return;
+    const ticket = winnerModalTickets.find((t) => t.ticketNumber === parsedManualTicketNumber);
+    if (!ticket) {
+      setManualWinnerError(`Ticket #${String(parsedManualTicketNumber).padStart(3, '0')} was not found among sold tickets for this draw.`);
+      return;
+    }
+
+    setManualWinnerError(null);
+    setIsPublishingWinner(true);
 
     try {
-      const draw = randomWinnerModalDraw;
-      const ticket = selectedRandomTicket;
+      const draw = winnerModalDraw;
 
       const drawRef = doc(db, 'luckyDraws', draw.id);
       await updateDoc(drawRef, {
@@ -211,18 +219,20 @@ export const AdminPanel: React.FC = () => {
 
       await addDoc(collection(db, 'notifications'), {
         title: '🏆 Lucky Draw Winner Announced!',
-        body: `Random Draw Winner for ${draw.title}: ${ticket.userName} (#${String(ticket.ticketNumber).padStart(3, '0')}) won ${draw.prizeAmount}!`,
+        body: `Winner for ${draw.title}: ${ticket.userName} (#${String(ticket.ticketNumber).padStart(3, '0')}) won ${draw.prizeAmount}!`,
         type: 'winner',
         createdAt: new Date().toISOString()
       });
 
-      setMsg({ type: 'success', text: `Random winner selected & declared: ${ticket.userName} (#${ticket.ticketNumber})` });
-      setRandomWinnerModalDraw(null);
-      setSelectedRandomTicket(null);
+      setMsg({ type: 'success', text: `Winner confirmed & declared: ${ticket.userName} (#${String(ticket.ticketNumber).padStart(3, '0')})` });
+      setWinnerModalDraw(null);
+      setManualTicketNumber('');
       setTimeout(() => setMsg(null), 3000);
     } catch (err: any) {
       console.error(err);
-      setMsg({ type: 'error', text: 'Failed to declare random winner.' });
+      setMsg({ type: 'error', text: 'Failed to declare winner.' });
+    } finally {
+      setIsPublishingWinner(false);
     }
   };
 
@@ -313,7 +323,7 @@ export const AdminPanel: React.FC = () => {
               Superadmin
             </span>
           </div>
-          <p className="text-white/60 text-xs font-mono mt-1">Manage draws, automated random winner selection, coin grants, user accounts & broadcast settings</p>
+          <p className="text-white/60 text-xs font-mono mt-1">Manage draws, manual winner confirmation, coin grants, user accounts & broadcast settings</p>
         </div>
       </div>
 
@@ -403,9 +413,21 @@ export const AdminPanel: React.FC = () => {
                   <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-1">Total Tickets</label>
                   <input
                     type="number"
-                    min={10}
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    placeholder="Enter number (0 or more)"
                     value={newTotalTickets}
-                    onChange={(e) => setNewTotalTickets(parseInt(e.target.value) || 100)}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      if (raw === '') {
+                        setNewTotalTickets('');
+                        return;
+                      }
+                      if (/^\d+$/.test(raw)) {
+                        setNewTotalTickets(raw.replace(/^0+(?=\d)/, ''));
+                      }
+                    }}
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
                   />
                 </div>
@@ -465,11 +487,11 @@ export const AdminPanel: React.FC = () => {
 
                   {d.status === 'active' && (
                     <button
-                      onClick={() => handleOpenRandomWinnerPicker(d)}
+                      onClick={() => handleOpenWinnerModal(d)}
                       className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase tracking-wider rounded-xl transition text-xs shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.5)] flex items-center gap-1.5 cursor-pointer font-mono"
                     >
-                      <Sparkles className="w-4 h-4 text-slate-950 animate-pulse" />
-                      <span>🎲 Pick Random Winner</span>
+                      <Trophy className="w-4 h-4 text-slate-950" />
+                      <span>Confirm Winner</span>
                     </button>
                   )}
                 </div>
@@ -494,7 +516,7 @@ export const AdminPanel: React.FC = () => {
               onDeclareWinner={(drawId) => {
                 const parentDraw = draws.find((d) => d.id === drawId);
                 if (parentDraw) {
-                  handleOpenRandomWinnerPicker(parentDraw);
+                  handleOpenWinnerModal(parentDraw);
                 }
               }}
             />
@@ -684,18 +706,23 @@ export const AdminPanel: React.FC = () => {
         </div>
       )}
 
-      {/* Automated Random Winner Selection Modal */}
-      {randomWinnerModalDraw && (
+      {/* Manual Winning Ticket Confirmation Modal */}
+      {winnerModalDraw && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-lg w-full p-6 text-white shadow-2xl relative overflow-hidden font-sans">
+          <form
+            onSubmit={handleConfirmManualWinner}
+            className="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-lg w-full p-6 text-white shadow-2xl relative overflow-hidden font-sans"
+          >
             <button
+              type="button"
               onClick={() => {
-                if (!isShuffling) {
-                  setRandomWinnerModalDraw(null);
-                  setSelectedRandomTicket(null);
+                if (!isPublishingWinner) {
+                  setWinnerModalDraw(null);
+                  setManualTicketNumber('');
+                  setManualWinnerError(null);
                 }
               }}
-              disabled={isShuffling}
+              disabled={isPublishingWinner}
               className="absolute top-4 right-4 p-2 text-white/40 hover:text-white rounded-xl hover:bg-white/10 transition cursor-pointer disabled:opacity-30"
             >
               <X className="w-5 h-5" />
@@ -703,53 +730,77 @@ export const AdminPanel: React.FC = () => {
 
             <div className="mb-4 text-center">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[10px] font-mono font-bold uppercase tracking-widest mb-2">
-                <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-spin" /> AUTOMATED RANDOM WINNER SELECTION
+                <Trophy className="w-3.5 h-3.5 text-amber-400" /> MANUAL WINNER CONFIRMATION
               </div>
               <h2 className="text-xl font-black italic uppercase text-white">
-                {randomWinnerModalDraw.title}
+                {winnerModalDraw.title}
               </h2>
               <p className="text-slate-400 text-xs font-mono mt-1">
-                Fair, automated random winner drawing among all {allTickets.filter(t => t.drawId === randomWinnerModalDraw.id).length} sold tickets.
+                Enter the winning ticket number manually from {winnerModalTickets.length} sold ticket(s).
               </p>
             </div>
 
-            {/* Randomizer Animation / Display Box */}
-            <div className="p-6 bg-slate-950 border border-slate-800 rounded-2xl text-center my-4 relative overflow-hidden space-y-3">
-              <div className="absolute inset-0 bg-gradient-to-b from-amber-500/5 via-transparent to-transparent pointer-events-none" />
-
-              <p className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400">
-                {isShuffling ? '🎲 ROLLING RANDOM TICKET...' : selectedRandomTicket ? '🎉 RANDOMLY SELECTED WINNING TICKET' : 'READY TO DRAW WINNER'}
-              </p>
-
-              <div className="py-2">
-                <span className={`font-mono font-black text-4xl sm:text-5xl tracking-widest transition-all ${
-                  isShuffling 
-                    ? 'text-amber-400 animate-pulse scale-105 inline-block' 
-                    : selectedRandomTicket 
-                    ? 'text-emerald-400 drop-shadow-[0_0_15px_rgba(52,211,153,0.5)]' 
-                    : 'text-slate-600'
-                }`}>
-                  {displayTicketNumber !== null ? `#${String(displayTicketNumber).padStart(3, '0')}` : '#???'}
-                </span>
+            {/* Manual Ticket Number Input & Live Lookup Preview */}
+            <div className="p-5 bg-slate-950 border border-slate-800 rounded-2xl my-4 space-y-4">
+              <div>
+                <label className="block text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400 mb-2">
+                  Winning Ticket Number
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoFocus
+                  placeholder="Enter ticket number (e.g. 7 or 007)"
+                  value={manualTicketNumber}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (raw === '' || /^\d+$/.test(raw)) {
+                      setManualTicketNumber(raw);
+                      setManualWinnerError(null);
+                    }
+                  }}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-center text-2xl font-mono font-black tracking-widest text-amber-300 placeholder:text-slate-600 placeholder:text-xs placeholder:font-bold placeholder:tracking-normal focus:outline-none focus:border-amber-400"
+                />
               </div>
 
-              {selectedRandomTicket && !isShuffling && (
-                <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl space-y-1 text-left font-mono text-xs animate-in zoom-in-95 duration-200">
+              {parsedManualTicketNumber !== null && !matchedManualTicket && (
+                <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-300 text-xs font-mono font-bold text-center">
+                  Ticket #{String(parsedManualTicketNumber).padStart(3, '0')} was not found among sold tickets for this draw.
+                </div>
+              )}
+
+              {manualWinnerError && (
+                <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-300 text-xs font-mono font-bold text-center">
+                  {manualWinnerError}
+                </div>
+              )}
+
+              {matchedManualTicket && (
+                <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-1 text-left font-mono text-xs animate-in zoom-in-95 duration-200">
+                  <div className="flex items-center justify-between text-emerald-300 font-bold pb-1 mb-1 border-b border-emerald-500/20">
+                    <span className="flex items-center gap-1.5">
+                      <Check className="w-4 h-4" />
+                      <span>MATCHED TICKET</span>
+                    </span>
+                    <span className="text-sm font-black">
+                      #{String(matchedManualTicket.ticketNumber).padStart(3, '0')}
+                    </span>
+                  </div>
                   <div className="flex justify-between items-center text-slate-300">
                     <span>Winner Name:</span>
-                    <strong className="text-white text-sm">{selectedRandomTicket.userName}</strong>
+                    <strong className="text-white text-sm">{matchedManualTicket.userName}</strong>
                   </div>
                   <div className="flex justify-between items-center text-slate-300">
                     <span>Mobile Number:</span>
-                    <strong className="text-amber-300">{selectedRandomTicket.userMobile}</strong>
+                    <strong className="text-amber-300">{matchedManualTicket.userMobile}</strong>
                   </div>
                   <div className="flex justify-between items-center text-slate-300">
                     <span>City / Location:</span>
-                    <strong className="text-slate-200">{selectedRandomTicket.userCity || 'N/A'}</strong>
+                    <strong className="text-slate-200">{matchedManualTicket.userCity || 'N/A'}</strong>
                   </div>
                   <div className="flex justify-between items-center text-slate-300 border-t border-slate-800 pt-1 mt-1">
                     <span>Prize Award:</span>
-                    <strong className="text-emerald-400 font-bold">{randomWinnerModalDraw.prizeAmount}</strong>
+                    <strong className="text-emerald-400 font-bold">{winnerModalDraw.prizeAmount}</strong>
                   </div>
                 </div>
               )}
@@ -759,26 +810,27 @@ export const AdminPanel: React.FC = () => {
             <div className="flex items-center justify-between gap-3 pt-2">
               <button
                 type="button"
-                disabled={isShuffling}
-                onClick={handleRollRandomWinner}
-                className="flex-1 py-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl transition flex items-center justify-center gap-2 cursor-pointer border border-slate-700"
+                disabled={isPublishingWinner}
+                onClick={() => {
+                  setWinnerModalDraw(null);
+                  setManualTicketNumber('');
+                  setManualWinnerError(null);
+                }}
+                className="px-4 py-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl transition cursor-pointer border border-slate-700"
               >
-                <RefreshCw className={`w-4 h-4 text-amber-400 ${isShuffling ? 'animate-spin' : ''}`} />
-                <span>{selectedRandomTicket ? 'Re-roll Random Winner' : '🎲 Pick Random Ticket'}</span>
+                Cancel
               </button>
 
-              {selectedRandomTicket && !isShuffling && (
-                <button
-                  type="button"
-                  onClick={handleConfirmRandomWinner}
-                  className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black font-mono text-xs uppercase tracking-wider rounded-xl shadow-[0_0_15px_rgba(16,185,129,0.5)] transition flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Trophy className="w-4 h-4 text-slate-950" />
-                  <span>Confirm & Publish</span>
-                </button>
-              )}
+              <button
+                type="submit"
+                disabled={!matchedManualTicket || isPublishingWinner}
+                className="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black font-mono text-xs uppercase tracking-wider rounded-xl shadow-[0_0_15px_rgba(16,185,129,0.5)] transition flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Trophy className="w-4 h-4 text-slate-950" />
+                <span>{isPublishingWinner ? 'Publishing...' : 'Confirm & Publish Winner'}</span>
+              </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>

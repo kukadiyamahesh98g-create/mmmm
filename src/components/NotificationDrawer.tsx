@@ -45,8 +45,10 @@ export const NotificationDrawer: React.FC<NotificationDrawerProps> = ({ isOpen, 
 
   const formatTime = (dateStr: string) => {
     try {
+      if (!dateStr) return 'Recent';
       const d = new Date(dateStr);
       const diffMs = Date.now() - d.getTime();
+      if (Number.isNaN(diffMs)) return 'Recent';
       const mins = Math.floor(diffMs / 60000);
       if (mins < 1) return 'Just now';
       if (mins < 60) return `${mins}m ago`;

@@ -296,14 +296,14 @@ export const LuckyDrawSpreadsheet: React.FC<LuckyDrawSpreadsheetProps> = ({
             </button>
           )}
 
-          {/* Admin Random Winner Selection Action */}
+          {/* Admin Manual Winner Confirmation Action */}
           {isAdmin && activeDraw?.status === 'active' && onDeclareWinner && (
             <button
               onClick={() => onDeclareWinner(activeDraw.id)}
               className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-mono font-black text-xs uppercase tracking-wider transition flex items-center gap-1.5 cursor-pointer shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.5)]"
             >
               <Trophy className="w-4 h-4 text-slate-950" />
-              <span>🎲 Draw Random Winner</span>
+              <span>Confirm Winner</span>
             </button>
           )}
 

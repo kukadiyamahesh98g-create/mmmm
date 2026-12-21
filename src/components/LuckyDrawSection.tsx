@@ -256,7 +256,10 @@ export const LuckyDrawSection: React.FC<{ onOpenAuth: () => void }> = ({ onOpenA
     }
   };
 
-  const soldPercentage = selectedDraw ? Math.round((selectedDraw.soldTickets / selectedDraw.totalTickets) * 100) : 0;
+  const soldPercentage =
+    selectedDraw && selectedDraw.totalTickets > 0
+      ? Math.round((selectedDraw.soldTickets / selectedDraw.totalTickets) * 100)
+      : 0;
 
   return (
     <div className="w-full flex flex-col gap-2.5 animate-in fade-in h-full overflow-hidden">

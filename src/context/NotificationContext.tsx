@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, ReactNode } from 'react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { collection, query, onSnapshot, orderBy, addDoc, doc, deleteDoc } from 'firebase/firestore';
+import { collection, query, onSnapshot, orderBy, limit, addDoc, doc, deleteDoc } from 'firebase/firestore';
 import { AppNotification } from '../types';
 import { useAuth } from './AuthContext';
 
@@ -17,6 +17,20 @@ interface NotificationContextType {
 }
 
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
+
+const normalizeTimestamp = (value: unknown): string => {
+  if (typeof value === 'string') return value;
+  if (value && typeof value === 'object' && 'toDate' in value && typeof (value as { toDate: () => Date }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate().toISOString();
+  }
+  return '';
+};
+
+const getTimestampMs = (value?: string): number => {
+  if (!value) return 0;
+  const ts = new Date(value).getTime();
+  return Number.isNaN(ts) ? 0 : ts;
+};
 
 export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { currentUser } = useAuth();
@@ -53,10 +67,10 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
     }
   };
 
-  // Subscribe to Firestore notifications in real time
+  // Subscribe to Firestore notifications in real time and keep only the latest one
   useEffect(() => {
     const path = 'notifications';
-    const q = query(collection(db, path));
+    const q = query(collection(db, path), orderBy('createdAt', 'desc'), limit(20));
 
     const unsub = onSnapshot(
       q,
@@ -71,15 +85,15 @@ export const NotificationProvider: React.FC<{ children: ReactNode }> = ({ childr
               title: data.title || 'Notification',
               body: data.body || '',
               type: data.type || 'system',
-              createdAt: data.createdAt || new Date().toISOString(),
+              createdAt: normalizeTimestamp(data.createdAt),
               targetUserUid: data.targetUserUid,
             });
           }
         });
 
-        // Sort descending by date
-        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        setAllNotifications(list);
+        // Sort descending by date and keep ONLY the latest notification
+        list.sort((a, b) => getTimestampMs(b.createdAt) - getTimestampMs(a.createdAt));
+        setAllNotifications(list.slice(0, 1));
       },
       (error) => {
         handleFirestoreError(error, OperationType.GET, path);
