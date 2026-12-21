@@ -145,7 +145,7 @@ export const YouTubeLiveSection: React.FC = () => {
           </span>
         </div>
         <p className="text-[10px] text-slate-400 font-sans leading-relaxed">
-          All ticket draws and lucky wheel announcements are broadcast live with on-screen randomizers for 100% fair and verifiable results.
+          All ticket draws and winner announcements are broadcast live so participants can watch the official results in real time.
         </p>
       </div>
 

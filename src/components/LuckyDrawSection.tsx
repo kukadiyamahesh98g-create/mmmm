@@ -94,8 +94,8 @@ export const LuckyDrawSection: React.FC<{ onOpenAuth: () => void }> = ({ onOpenA
 
       snapshot.docs.forEach((d) => {
         const data = { id: d.id, ...d.data() } as LuckyDraw;
-        if (!data.ticketPriceCoins || data.ticketPriceCoins !== 20) {
-          data.ticketPriceCoins = 20;
+        if (data.ticketPriceCoins === undefined || data.ticketPriceCoins === null) {
+          data.ticketPriceCoins = 0;
         }
         list.push(data);
         if (data.status === 'active') active.push(data);
@@ -170,8 +170,9 @@ export const LuckyDrawSection: React.FC<{ onOpenAuth: () => void }> = ({ onOpenA
       return;
     }
 
-    const totalCost = qty * 20; // 1 ticket = 20
-    if (userProfile.coinBalance < totalCost) {
+    const ticketPrice = Math.max(0, Number(selectedDraw.ticketPriceCoins ?? 0));
+    const totalCost = qty * ticketPrice;
+    if (totalCost > 0 && userProfile.coinBalance < totalCost) {
       setMsg({ type: 'error', text: `Insufficient Coins! Need ${totalCost} Coins. Play Ludo or Spin to Win to earn.` });
       return;
     }
@@ -200,16 +201,18 @@ export const LuckyDrawSection: React.FC<{ onOpenAuth: () => void }> = ({ onOpenA
     setMsg(null);
 
     try {
-      const success = await deductCoins(
-        totalCost,
-        'ticket_purchase',
-        `Bought ${qty} Ticket(s) for ${selectedDraw.title}`
-      );
+      if (totalCost > 0) {
+        const success = await deductCoins(
+          totalCost,
+          'ticket_purchase',
+          `Bought ${qty} Ticket(s) for ${selectedDraw.title}`
+        );
 
-      if (!success) {
-        setMsg({ type: 'error', text: 'Coin deduction failed.' });
-        setLoading(false);
-        return;
+        if (!success) {
+          setMsg({ type: 'error', text: 'Coin deduction failed.' });
+          setLoading(false);
+          return;
+        }
       }
 
       const displayName = userProfile.displayName || 'Rahul';
@@ -229,7 +232,7 @@ export const LuckyDrawSection: React.FC<{ onOpenAuth: () => void }> = ({ onOpenA
           userMobileMasked: maskMobile(mobileNum),
           userCity: userProfile.city || 'Ahmedabad',
           purchasedAt: new Date().toISOString(),
-          coinsUsed: 20,
+          coinsUsed: ticketPrice,
           ticketQuantity: 1,
           status: 'Active'
         });
@@ -350,7 +353,9 @@ export const LuckyDrawSection: React.FC<{ onOpenAuth: () => void }> = ({ onOpenA
                 <span>
                   {loading
                     ? 'Processing Purchase...'
-                    : 'Buy 1 ticket for 20 coins'}
+                    : (selectedDraw.ticketPriceCoins ?? 0) === 0
+                    ? 'Get 1 free ticket'
+                    : `Buy 1 ticket for ${selectedDraw.ticketPriceCoins} ${selectedDraw.ticketPriceCoins === 1 ? 'coin' : 'coins'}`}
                 </span>
               </button>
             </div>
@@ -433,7 +438,9 @@ export const LuckyDrawSection: React.FC<{ onOpenAuth: () => void }> = ({ onOpenA
                       <span className="text-amber-300 font-mono text-sm font-black bg-amber-400/10 px-2 py-0.5 rounded border border-amber-400/30">
                         #{String(t.ticketNumber).padStart(3, '0')}
                       </span>
-                      <span className="text-[10px] text-emerald-400 font-mono">20 Coins</span>
+                      <span className="text-[10px] text-emerald-400 font-mono">
+                        {t.coinsUsed ?? selectedDraw?.ticketPriceCoins ?? 0} {(t.coinsUsed ?? selectedDraw?.ticketPriceCoins ?? 0) === 1 ? 'Coin' : 'Coins'}
+                      </span>
                     </div>
                     <span className="text-[10px] text-slate-400 font-mono">
                       {new Date(t.purchasedAt).toLocaleDateString()}

@@ -13,7 +13,7 @@ import {
   increment 
 } from 'firebase/firestore';
 import { LuckyDraw, UserProfile, Ticket, Winner } from '../types';
-import { Shield, Plus, Coins, Users, Youtube, Download, Trophy, Ban, CheckCircle, Search, RefreshCw, Settings, Sparkles, FileSpreadsheet, X, Check } from 'lucide-react';
+import { Shield, Plus, Coins, Users, Youtube, Download, Trophy, Ban, CheckCircle, Search, RefreshCw, Settings, Sparkles, FileSpreadsheet, X, Check, Pencil } from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { LuckyDrawSpreadsheet } from './LuckyDrawSpreadsheet';
 
@@ -26,8 +26,16 @@ export const AdminPanel: React.FC = () => {
   const [newTitle, setNewTitle] = useState('');
   const [newDrawType, setNewDrawType] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [newTotalTickets, setNewTotalTickets] = useState<string>('');
-  const [newTicketPriceCoins, setNewTicketPriceCoins] = useState(20);
-  const [newPrizeAmount, setNewPrizeAmount] = useState('₹500 Cash Prize');
+  const [newTicketPriceCoins, setNewTicketPriceCoins] = useState<string>('');
+  const [newPrizeAmount, setNewPrizeAmount] = useState<string>('');
+
+  // Edit Lucky Draw Modal State
+  const [editingDraw, setEditingDraw] = useState<LuckyDraw | null>(null);
+  const [editTitle, setEditTitle] = useState<string>('');
+  const [editTotalTickets, setEditTotalTickets] = useState<string>('');
+  const [editTicketPriceCoins, setEditTicketPriceCoins] = useState<string>('');
+  const [editPrizeAmount, setEditPrizeAmount] = useState<string>('');
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   // Manual Winner Selection Modal State
   const [winnerModalDraw, setWinnerModalDraw] = useState<LuckyDraw | null>(null);
@@ -102,24 +110,43 @@ export const AdminPanel: React.FC = () => {
     };
   }, []);
 
+  // Sanitize numeric text inputs to non-negative whole numbers without stuck leading zeros
+  const sanitizeWholeNumberInput = (raw: string): string | null => {
+    if (raw === '') return '';
+    if (/^\d+$/.test(raw)) {
+      return raw.replace(/^0+(?=\d)/, '');
+    }
+    return null;
+  };
+
   // Create new Lucky Draw
   const handleCreateDraw = async (e: React.FormEvent) => {
     e.preventDefault();
     const parsedTotalTickets =
       newTotalTickets.trim() === '' ? 0 : Number.parseInt(newTotalTickets, 10);
     if (Number.isNaN(parsedTotalTickets) || parsedTotalTickets < 0) {
-      setMsg({ type: 'error', text: 'Please enter a valid number of tickets (0 or more).' });
+      setMsg({ type: 'error', text: 'Please enter a valid number for Total Tickets (0 or more).' });
       return;
     }
 
+    const parsedTicketPrice =
+      newTicketPriceCoins.trim() === '' ? NaN : Number.parseInt(newTicketPriceCoins, 10);
+    if (Number.isNaN(parsedTicketPrice) || parsedTicketPrice < 0) {
+      setMsg({ type: 'error', text: 'Please enter a valid Ticket Price in coins (0 or more).' });
+      return;
+    }
+
+    const cleanTitle = newTitle.trim() || `${newDrawType.toUpperCase()} Lucky Draw`;
+    const cleanPrizeAmount = newPrizeAmount.trim();
+
     try {
       await addDoc(collection(db, 'luckyDraws'), {
-        title: newTitle || `${newDrawType.toUpperCase()} Lucky Draw`,
+        title: cleanTitle,
         drawType: newDrawType,
         totalTickets: parsedTotalTickets,
         soldTickets: 0,
-        ticketPriceCoins: 20, // Fixed 20 coins per ticket
-        prizeAmount: newPrizeAmount || '₹500 Cash Prize',
+        ticketPriceCoins: parsedTicketPrice,
+        prizeAmount: cleanPrizeAmount,
         status: 'active',
         createdAt: new Date().toISOString()
       });
@@ -127,18 +154,69 @@ export const AdminPanel: React.FC = () => {
       // Send app notification
       await addDoc(collection(db, 'notifications'), {
         title: '🎉 New Lucky Draw Started!',
-        body: `${newTitle || `${newDrawType.toUpperCase()} Lucky Draw`} is now LIVE! Total Tickets: ${parsedTotalTickets}. Buy tickets for 20 Coins.`,
+        body: `${cleanTitle} is now LIVE! Total Tickets: ${parsedTotalTickets}. Ticket Price: ${parsedTicketPrice} Coins.`,
         type: 'draw',
         createdAt: new Date().toISOString()
       });
 
       setNewTitle('');
       setNewTotalTickets('');
+      setNewTicketPriceCoins('');
+      setNewPrizeAmount('');
       setMsg({ type: 'success', text: 'Lucky Draw created successfully!' });
       setTimeout(() => setMsg(null), 3000);
     } catch (err: any) {
       console.error(err);
       setMsg({ type: 'error', text: 'Failed to create draw.' });
+    }
+  };
+
+  // Open Edit Modal for an existing Lucky Draw
+  const handleOpenEditDraw = (draw: LuckyDraw) => {
+    setEditingDraw(draw);
+    setEditTitle(draw.title || '');
+    setEditTotalTickets(draw.totalTickets !== undefined && draw.totalTickets !== null ? String(draw.totalTickets) : '');
+    setEditTicketPriceCoins(draw.ticketPriceCoins !== undefined && draw.ticketPriceCoins !== null ? String(draw.ticketPriceCoins) : '');
+    setEditPrizeAmount(draw.prizeAmount || '');
+    setIsSavingEdit(false);
+  };
+
+  // Save edits to an existing Lucky Draw
+  const handleSaveEditDraw = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDraw || isSavingEdit) return;
+
+    const parsedTotalTickets =
+      editTotalTickets.trim() === '' ? 0 : Number.parseInt(editTotalTickets, 10);
+    if (Number.isNaN(parsedTotalTickets) || parsedTotalTickets < 0) {
+      setMsg({ type: 'error', text: 'Please enter a valid number for Total Tickets (0 or more).' });
+      return;
+    }
+
+    const parsedTicketPrice =
+      editTicketPriceCoins.trim() === '' ? NaN : Number.parseInt(editTicketPriceCoins, 10);
+    if (Number.isNaN(parsedTicketPrice) || parsedTicketPrice < 0) {
+      setMsg({ type: 'error', text: 'Please enter a valid Ticket Price in coins (0 or more).' });
+      return;
+    }
+
+    setIsSavingEdit(true);
+    try {
+      await updateDoc(doc(db, 'luckyDraws', editingDraw.id), {
+        title: editTitle.trim() || editingDraw.title,
+        totalTickets: parsedTotalTickets,
+        ticketPriceCoins: parsedTicketPrice,
+        prizeAmount: editPrizeAmount.trim()
+      });
+
+      setEditingDraw(null);
+      setMsg({ type: 'success', text: 'Lucky Draw updated successfully!' });
+      setTimeout(() => setMsg(null), 3000);
+    } catch (err: any) {
+      console.error(err);
+      setMsg({ type: 'error', text: 'Failed to update draw.' });
+    } finally {
+      setIsSavingEdit(false);
     }
   };
 
@@ -416,26 +494,31 @@ export const AdminPanel: React.FC = () => {
                     inputMode="numeric"
                     min={0}
                     step={1}
-                    placeholder="Enter number (0 or more)"
+                    placeholder="e.g. 99, 999, 1000"
                     value={newTotalTickets}
                     onChange={(e) => {
-                      const raw = e.target.value;
-                      if (raw === '') {
-                        setNewTotalTickets('');
-                        return;
-                      }
-                      if (/^\d+$/.test(raw)) {
-                        setNewTotalTickets(raw.replace(/^0+(?=\d)/, ''));
-                      }
+                      const next = sanitizeWholeNumberInput(e.target.value);
+                      if (next !== null) setNewTotalTickets(next);
                     }}
                     className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-1">Ticket Price</label>
-                  <div className="w-full bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2 text-xs text-amber-300 font-mono font-bold flex items-center gap-1">
-                    <Coins className="w-3.5 h-3.5 text-amber-400" /> 20 Coins (Fixed)
-                  </div>
+                  <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-1">Ticket Price (Coins)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    required
+                    placeholder="Enter price"
+                    value={newTicketPriceCoins}
+                    onChange={(e) => {
+                      const next = sanitizeWholeNumberInput(e.target.value);
+                      if (next !== null) setNewTicketPriceCoins(next);
+                    }}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
+                  />
                 </div>
               </div>
 
@@ -443,7 +526,8 @@ export const AdminPanel: React.FC = () => {
                 <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-1">Prize Amount</label>
                 <input
                   type="text"
-                  placeholder="₹500 Cash Prize"
+                  required
+                  placeholder="Enter prize amount"
                   value={newPrizeAmount}
                   onChange={(e) => setNewPrizeAmount(e.target.value)}
                   className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
@@ -476,7 +560,7 @@ export const AdminPanel: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-white/60 font-mono mt-1">
-                      Tickets Sold: <strong className="text-orange-400">{d.soldTickets}/{d.totalTickets}</strong> | Prize: {d.prizeAmount} | Price: {d.ticketPriceCoins} Coins
+                      Total Tickets: <strong className="text-orange-400">{d.totalTickets}</strong> (Sold: {d.soldTickets}) | Ticket Price: <strong className="text-amber-300">{d.ticketPriceCoins ?? 0} Coins</strong> | Prize: <strong className="text-white">{d.prizeAmount || '—'}</strong>
                     </p>
                     {d.winnerName && (
                       <p className="text-amber-400 font-mono font-bold mt-1 flex items-center gap-1">
@@ -485,15 +569,26 @@ export const AdminPanel: React.FC = () => {
                     )}
                   </div>
 
-                  {d.status === 'active' && (
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
-                      onClick={() => handleOpenWinnerModal(d)}
-                      className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase tracking-wider rounded-xl transition text-xs shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.5)] flex items-center gap-1.5 cursor-pointer font-mono"
+                      type="button"
+                      onClick={() => handleOpenEditDraw(d)}
+                      className="px-3 py-2 bg-white/10 hover:bg-white/20 text-white font-bold uppercase tracking-wider rounded-xl transition text-xs flex items-center gap-1.5 cursor-pointer font-mono border border-white/15"
                     >
-                      <Trophy className="w-4 h-4 text-slate-950" />
-                      <span>Confirm Winner</span>
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
                     </button>
-                  )}
+
+                    {d.status === 'active' && (
+                      <button
+                        onClick={() => handleOpenWinnerModal(d)}
+                        className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-black uppercase tracking-wider rounded-xl transition text-xs shrink-0 shadow-[0_0_12px_rgba(245,158,11,0.5)] flex items-center gap-1.5 cursor-pointer font-mono"
+                      >
+                        <Trophy className="w-4 h-4 text-slate-950" />
+                        <span>Confirm Winner</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -780,7 +875,7 @@ export const AdminPanel: React.FC = () => {
                   <div className="flex items-center justify-between text-emerald-300 font-bold pb-1 mb-1 border-b border-emerald-500/20">
                     <span className="flex items-center gap-1.5">
                       <Check className="w-4 h-4" />
-                      <span>MATCHED TICKET</span>
+                      <span>SELECTED WINNER</span>
                     </span>
                     <span className="text-sm font-black">
                       #{String(matchedManualTicket.ticketNumber).padStart(3, '0')}
@@ -800,10 +895,46 @@ export const AdminPanel: React.FC = () => {
                   </div>
                   <div className="flex justify-between items-center text-slate-300 border-t border-slate-800 pt-1 mt-1">
                     <span>Prize Award:</span>
-                    <strong className="text-emerald-400 font-bold">{winnerModalDraw.prizeAmount}</strong>
+                    <strong className="text-emerald-400 font-bold">{winnerModalDraw.prizeAmount || '—'}</strong>
                   </div>
                 </div>
               )}
+
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-mono font-bold uppercase tracking-widest text-slate-400">
+                  Or Choose From Sold Tickets ({winnerModalTickets.length})
+                </p>
+                <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                  {[...winnerModalTickets]
+                    .sort((a, b) => a.ticketNumber - b.ticketNumber)
+                    .map((t) => {
+                      const isSelected = matchedManualTicket?.id === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setManualTicketNumber(String(t.ticketNumber));
+                            setManualWinnerError(null);
+                          }}
+                          className={`w-full px-3 py-2 rounded-xl border text-left font-mono text-xs transition flex items-center justify-between gap-2 cursor-pointer ${
+                            isSelected
+                              ? 'bg-emerald-500/20 border-emerald-400/60 text-white'
+                              : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-amber-300 font-black shrink-0">
+                              #{String(t.ticketNumber).padStart(3, '0')}
+                            </span>
+                            <span className="truncate font-bold text-white">{t.userName}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 shrink-0">{t.userMobile}</span>
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
             </div>
 
             {/* Action Buttons */}
@@ -828,6 +959,113 @@ export const AdminPanel: React.FC = () => {
               >
                 <Trophy className="w-4 h-4 text-slate-950" />
                 <span>{isPublishingWinner ? 'Publishing...' : 'Confirm & Publish Winner'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Edit Lucky Draw Modal */}
+      {editingDraw && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in">
+          <form
+            onSubmit={handleSaveEditDraw}
+            className="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-md w-full p-6 text-white shadow-2xl relative space-y-4 font-sans"
+          >
+            <button
+              type="button"
+              disabled={isSavingEdit}
+              onClick={() => setEditingDraw(null)}
+              className="absolute top-4 right-4 p-2 text-white/40 hover:text-white rounded-xl hover:bg-white/10 transition cursor-pointer disabled:opacity-30"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div>
+              <h2 className="text-lg font-black italic uppercase text-white flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-orange-400" />
+                <span>Edit Lucky Draw</span>
+              </h2>
+              <p className="text-slate-400 text-xs font-mono mt-1">
+                Change total tickets, ticket price, or prize amount directly.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-1">Draw Title</label>
+                <input
+                  type="text"
+                  required
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-1">Total Tickets</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    placeholder="e.g. 99, 999, 1000"
+                    value={editTotalTickets}
+                    onChange={(e) => {
+                      const next = sanitizeWholeNumberInput(e.target.value);
+                      if (next !== null) setEditTotalTickets(next);
+                    }}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-1">Ticket Price (Coins)</label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    step={1}
+                    required
+                    placeholder="Enter price"
+                    value={editTicketPriceCoins}
+                    onChange={(e) => {
+                      const next = sanitizeWholeNumberInput(e.target.value);
+                      if (next !== null) setEditTicketPriceCoins(next);
+                    }}
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-white/60 mb-1">Prize Amount</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter prize amount"
+                  value={editPrizeAmount}
+                  onChange={(e) => setEditPrizeAmount(e.target.value)}
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 pt-2">
+              <button
+                type="button"
+                disabled={isSavingEdit}
+                onClick={() => setEditingDraw(null)}
+                className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white font-mono font-bold text-xs uppercase tracking-wider rounded-xl transition cursor-pointer border border-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingEdit}
+                className="flex-1 py-2.5 bg-orange-600 hover:bg-orange-500 disabled:opacity-50 text-black font-black font-mono text-xs uppercase tracking-wider rounded-xl transition cursor-pointer"
+              >
+                {isSavingEdit ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </form>
